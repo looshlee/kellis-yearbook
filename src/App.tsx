@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react"
-import { useKV } from "@/hooks/use-kv"
+import { useState } from "react"
+import { useYearbookEntries } from "@/hooks/use-yearbook-entries"
 import { YearbookEntry } from "@/lib/types"
 import { CoverPage } from "@/components/CoverPage"
 import { SigningForm } from "@/components/SigningForm"
@@ -24,7 +24,7 @@ type View = 'cover' | 'signing' | 'gallery'
 
 function App() {
   const [view, setView] = useState<View>('cover')
-  const [entries, setEntries] = useKV<YearbookEntry[]>("yearbook-entries", [])
+  const { entries, addEntry, updateEntry, deleteEntry } = useYearbookEntries()
   const [editingEntry, setEditingEntry] = useState<YearbookEntry | null>(null)
   const [entryToEdit, setEntryToEdit] = useState<YearbookEntry | null>(null)
   const [entryToDelete, setEntryToDelete] = useState<YearbookEntry | null>(null)
@@ -33,25 +33,6 @@ function App() {
   const [editCodeAction, setEditCodeAction] = useState<'edit' | 'delete'>('edit')
   const [generatedCode, setGeneratedCode] = useState<string | null>(null)
   const [showCodeDisplay, setShowCodeDisplay] = useState(false)
-
-  useEffect(() => {
-    const cleanupTemplateEntries = () => {
-      const currentEntries = entries || []
-      
-      const hasTemplateEntries = currentEntries.some(entry => 
-        entry.id.startsWith('template-')
-      )
-
-      if (hasTemplateEntries) {
-        const filteredEntries = currentEntries.filter(entry => 
-          !entry.id.startsWith('template-')
-        )
-        setEntries(filteredEntries)
-      }
-    }
-
-    cleanupTemplateEntries()
-  }, [])
 
   const handleAddSignature = async (data: {
     name: string
@@ -72,11 +53,14 @@ function App() {
         timestamp: editingEntry.timestamp
       }
 
-      setEntries((currentEntries) => 
-        (currentEntries || []).map((e) => 
-          e.id === editingEntry.id ? updatedEntry : e
-        )
-      )
+      try {
+        await updateEntry(updatedEntry)
+      } catch {
+        toast.error("Couldn't update entry", {
+          description: "Something went wrong saving your changes. Please try again."
+        })
+        return
+      }
 
       toast.success("Entry updated!", {
         description: "Your yearbook entry has been updated!",
@@ -87,13 +71,20 @@ function App() {
       setView('gallery')
     } else {
       const newEntry: YearbookEntry = {
-        id: Date.now().toString(),
+        id: crypto.randomUUID(),
         ...data,
         themeColor: randomColor,
         timestamp: Date.now()
       }
 
-      setEntries((currentEntries) => [...(currentEntries || []), newEntry])
+      try {
+        await addEntry(newEntry)
+      } catch {
+        toast.error("Couldn't save your signature", {
+          description: "Something went wrong. Please try again."
+        })
+        return
+      }
 
       setGeneratedCode(data.githubUsername)
       setShowCodeDisplay(true)
@@ -144,11 +135,16 @@ function App() {
     }
   }
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (entryToDelete) {
-      setEntries((currentEntries) => 
-        (currentEntries || []).filter((e) => e.id !== entryToDelete.id)
-      )
+      try {
+        await deleteEntry(entryToDelete.id)
+      } catch {
+        toast.error("Couldn't delete entry", {
+          description: "Something went wrong. Please try again."
+        })
+        return
+      }
 
       toast.success("Entry deleted", {
         description: "Your signature has been removed from the yearbook",
@@ -160,7 +156,7 @@ function App() {
     }
   }
 
-  const entriesArray = entries || []
+  const entriesArray = entries
 
   return (
     <>
